@@ -20,6 +20,7 @@ if ($ids -and $ids -ne "None") {
 }
 
 # 4. Oczekiwanie na dwa zdrowe cele w Target Group (maksymalnie ok. 10 minut)
+Write-Host "Oczekiwania na dwa zdrowe cele w Target Group (maksymalnie ok. 10 minut)"
 $tg = aws elbv2 describe-target-groups --names bsiaw-app --query "TargetGroups[0].TargetGroupArn" --output text
 
 if ($tg -and $tg -ne "None") {
