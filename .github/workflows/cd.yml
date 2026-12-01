@@ -28,7 +28,7 @@ jobs:
 
       - name: Bump Version and Create Tag
         id: tagger
-        uses: anothrNick/github-tag-action@a2c70ae13a8811e7da194e8a8464f8563544c0c3 # v1.71.0
+        uses: anothrNick/github-tag-action@4ed44965e0db8dab2b466a16da04aec3cc312fd8 # v1.75.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WITH_V: true
