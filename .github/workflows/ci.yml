@@ -94,3 +94,34 @@ jobs:
 
       - name: Build production image (dry-run)
         run: docker build -f Dockerfile.prod -t app-prod:ci-test .
+
+      - name: Start container for testing
+        run: |
+          docker run -d --name app-smoke \
+            -p 8000:8000 \
+            -e DJANGO_SETTINGS_MODULE=config.settings_production \
+            -e DJANGO_SECRET_KEY=smoke-test-secret \
+            -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e APP_FQDN=localhost \
+            -e DB_HOST=localhost \
+            -e DB_NAME=test_db \
+            -e DB_USER=test_user \
+            -e DB_PASSWORD=test_password \
+            -e REDIS_URL=redis://localhost:6379/0 \
+            -e AWS_STORAGE_BUCKET_NAME=test-bucket \
+            -e AWS_S3_REGION_NAME=eu-central-1 \
+            --entrypoint gunicorn \
+            app-prod:ci-test \
+            config.wsgi_production:application --bind 0.0.0.0:8000 --workers 2
+
+      - name: Health endpoint verification
+        run: |
+          sleep 3
+          RESPONSE=$(curl -s http://127.0.0.1:8000/health/)
+          echo "Health response: $RESPONSE"
+          if [ "$RESPONSE" != "ok" ]; then
+            echo "Smoke test failed! Response was not 'ok'"
+            docker logs app-smoke
+            exit 1
+          fi
+
