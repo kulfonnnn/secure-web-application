@@ -1,0 +1,97 @@
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: write
+  packages: write
+
+jobs:
+  release-and-deploy:
+    name: Auto-Version, Sign, Publish & Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Bump Version and Create Tag
+        id: tagger
+        uses: anothrNick/github-tag-action@a2c70ae13a8811e7da194e8a8464f8563544c0c3 # v1.71.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WITH_V: true
+          DEFAULT_BUMP: patch
+
+      - name: Set Release Artifact Names
+        id: vars
+        run: |
+          VERSION="${{ steps.tagger.outputs.new_tag }}"
+          IMAGE_REPO=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "tar_name=bsiaw-web-${VERSION}.tar" >> $GITHUB_OUTPUT
+          echo "ghcr_image=ghcr.io/${IMAGE_REPO}:${VERSION}" >> $GITHUB_OUTPUT
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 #v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Docker Image to GHCR
+        run: |
+          docker build \
+            -f Dockerfile.prod \
+            -t ${{ steps.vars.outputs.ghcr_image }} \
+            -t bsiaw-web:${{ steps.vars.outputs.version }} .
+          docker push ${{ steps.vars.outputs.ghcr_image }}
+
+      - name: Export Docker Image to .tar
+        run: |
+          mkdir -p dist
+          docker save -o dist/${{ steps.vars.outputs.tar_name }} bsiaw-web:${{ steps.vars.outputs.version }}
+
+      - name: Sign Artifacts with Cosign
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          cosign sign --yes \
+            --key env://COSIGN_PRIVATE_KEY \
+            ${{ steps.vars.outputs.ghcr_image }}
+
+          cosign sign-blob --yes \
+            --key env://COSIGN_PRIVATE_KEY \
+            --output-signature dist/${{ steps.vars.outputs.tar_name }}.sig \
+            dist/${{ steps.vars.outputs.tar_name }}
+      
+      - name: Prepare release.txt
+        run: |
+          echo "${{ steps.vars.outputs.version }}" > dist/release.txt
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload to AWS S3 Deploy
+        run: |
+          aws s3 cp dist/${{ steps.vars.outputs.tar_name }} s3://${{ vars.S3_DEPLOY_BUCKET }}/images/${{ steps.vars.outputs.tar_name }}
+          aws s3 cp dist/${{ steps.vars.outputs.tar_name }}.sig s3://${{ vars.S3_DEPLOY_BUCKET }}/images/${{ steps.vars.outputs.tar_name }}.sig
+          aws s3 cp dist/release.txt s3://${{ vars.S3_DEPLOY_BUCKET }}/config/release.txt
