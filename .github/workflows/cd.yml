@@ -98,31 +98,3 @@ jobs:
           aws s3 cp dist/${{ steps.vars.outputs.tar_name }} s3://${{ vars.S3_DEPLOY_BUCKET }}/images/${{ steps.vars.outputs.tar_name }}
           aws s3 cp dist/${{ steps.vars.outputs.tar_name }}.sigstore.json s3://${{ vars.S3_DEPLOY_BUCKET }}/images/${{ steps.vars.outputs.tar_name }}.sigstore.json
           aws s3 cp dist/release.txt s3://${{ vars.S3_DEPLOY_BUCKET }}/config/release.txt
-
-      - name: Deploy to Running EC2 Instances via AWS SSM
-        run: |
-          echo "Looking for running EC2 instances with Project=bsiaw..."
-          RUNNING_INSTANCES=$(aws ec2 describe-instances \
-            --filters "Name=instance-state-name,Values=running" "Name=tag:Project,Values=bsiaw" \
-            --query "Reservations[].Instances[].InstanceId" \
-            --output text)
-
-          if [ -z "$RUNNING_INSTANCES" ]; then
-            echo "No active EC2 instances. New image in S3 will be loaded automatically on machines start."
-          else
-            echo "Running instances found: $RUNNING_INSTANCES"
-            echo "Sending restart command for bsiaw-app.service via SSM..."
-
-            COMMAND_ID=$(aws ssm send-command \
-              --instance-ids $RUNNING_INSTANCES \
-              --document-name "AWS-RunShellScript" \
-              --comment "CD deployment for ${{ steps.vars.outputs.version }}" \
-              --parameters 'commands=["systemctl restart bsiaw-app.service"]' \
-              --query "Command.CommandId" \
-              --output text)
-
-            echo "SSM command sent (Command ID: $COMMAND_ID)."
-            FIRST_INSTANCE=$(echo $RUNNING_INSTANCES | awk '{print $1}')
-            aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$FIRST_INSTANCE"
-            echo "Deployment successful – application reloaded on all running instances!"
-          fi
