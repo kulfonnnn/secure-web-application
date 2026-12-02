@@ -121,7 +121,7 @@ jobs:
               --query "Command.CommandId" \
               --output text)
 
-            echo "SSM command sent (Command ID: $COMMAND_ID).
+            echo "SSM command sent (Command ID: $COMMAND_ID)."
             FIRST_INSTANCE=$(echo $RUNNING_INSTANCES | awk '{print $1}')
             aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$FIRST_INSTANCE"
             echo "Deployment successful – application reloaded on all running instances!"
