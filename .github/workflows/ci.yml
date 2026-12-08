@@ -64,8 +64,7 @@ jobs:
           scan-type: 'fs'
           scanners: 'vuln,secret,misconfig'
           ignore-unfixed: true
-          format: 'sarif'
-          output: 'trivy-fs.sarif'
+          format: 'table'
           exit-code: '1'
           severity: 'CRITICAL'
 
@@ -165,8 +164,7 @@ jobs:
           severity: 'CRITICAL'
           ignore-unfixed: true
           exit-code: '1'
-          format: 'sarif'
-          output: 'trivy-image.sarif'
+          format: 'table'
 
       - name: Upload Trivy image SARIF
         if: always()
