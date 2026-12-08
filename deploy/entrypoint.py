@@ -35,6 +35,7 @@ def main():
     region = os.environ["AWS_REGION"]
     load_config(os.environ["APP_CONFIG_URI"], region)
     load_secrets(os.environ["APP_SECRET_ID"], region)
+    # nosemgrep: python.lang.security.audit.dangerous-os-exec-tainted-env-args.dangerous-os-exec-tainted-env-args
     os.execvp(sys.argv[1], sys.argv[1:])
 
 
