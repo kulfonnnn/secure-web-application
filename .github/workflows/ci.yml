@@ -37,7 +37,7 @@ jobs:
           --config p/django \
           --config p/python \
           --config p/owasp-top-ten \
-          --severity ERROR
+          --severity ERROR \
           --error \
           --sarif --output=semgrep.sarif
 
