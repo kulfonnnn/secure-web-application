@@ -282,10 +282,10 @@ jobs:
               target:
                 - http://127.0.0.1:8000
               sarif-export: nuclei.sarif
-          args: -dast -tags dast -ni
+          args: -dast -tags dast,misconfig,exposure -ni
 
       - name: Upload SARIF
-        if: always()
+        if: success()
         uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
         with:
           sarif_file: nuclei.sarif
