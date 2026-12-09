@@ -286,14 +286,15 @@ jobs:
             -t http://127.0.0.1:8000/ \
             -r zap-report.html \
             -J zap-report.json \
-            -w zap-report.md
+            -w zap-report.md \
+            -I
 
-          echo "### ZAP Baseline Scan Report" >> $GITHUB_STEP_SUMMARY
+          echo "### 🛡️ Raport DAST - OWASP ZAP Baseline Scan" >> $GITHUB_STEP_SUMMARY
           cat zap-report/zap-report.md >> $GITHUB_STEP_SUMMARY
 
       - name: Upload DAST Report as Artifact
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v4
         with:
           name: dast-zap-report
           path: zap-report/
