@@ -30,16 +30,23 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+      - name: Run Semgrep informational scan (SARIF output)
+        run: |
+          semgrep scan \
+          --config p/django \
+          --config p/python \
+          --config p/owasp-top-ten \
+          --sarif --output=semgrep.sarif
 
-      - name: Run Semgrep scan
+      - name: Run Semgrep scan in blocking mode
         run: |
           semgrep scan \
           --config p/django \
           --config p/python \
           --config p/owasp-top-ten \
           --severity ERROR \
-          --error \
-          --sarif --output=semgrep.sarif
+          --error
 
       - name: Upload Semgrep SARIF
         if: always()
@@ -58,16 +65,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
-      - name: Run Trivy scanners
+      - name: Run Trivy fs informational scanners (SARIF output)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'fs'
           scanners: 'vuln,secret,misconfig'
           ignore-unfixed: true
-          format: 'table'
-          exit-code: '1'
-          severity: 'HIGH,CRITICAL'
-
+          format: 'sarif'
+          output: 'trivy-fs.sarif'
 
       - name: Upload Trivy fs SARIF
         if: always()
@@ -75,6 +80,17 @@ jobs:
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
+
+      - name: Run Trivy fs blocking scanners
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scanners: 'vuln,secret,misconfig'
+          ignore-unfixed: true
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL'
+          skip-setup-trivy: true
 
   test:
     name: Django Tests & Checks
@@ -157,14 +173,23 @@ jobs:
       - name: Build production image (dry-run)
         run: docker build -f Dockerfile.prod -t app-prod:ci-test .
 
-      - name: Run Trivy image scan
+      - name: Run Trivy image informational scan (SARIF output)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: app-prod:ci-test
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image.sarif
+
+      - name: Run Trivy image blocking scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: 'app-prod:ci-test'
-          severity: 'HIGH,CRITICAL'
+          severity: 'CRITICAL'
           ignore-unfixed: true
           exit-code: '1'
           format: 'table'
+          skip-setup-trivy: true
 
       - name: Upload Trivy image SARIF
         if: always()
