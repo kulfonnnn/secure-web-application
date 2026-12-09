@@ -166,6 +166,31 @@ jobs:
       contents: read
       security-events: write
 
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_user -d test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -198,19 +223,39 @@ jobs:
           sarif_file: trivy-image.sarif
           category: trivy-image
 
-      - name: Start container for testing
+      - name: Run Database Migrations in Container
         run: |
-          docker run -d --name app-smoke \
-            -p 8000:8000 \
+          docker run --rm --network host \
             -e DJANGO_SETTINGS_MODULE=config.settings_production \
             -e DJANGO_SECRET_KEY=smoke-test-secret \
             -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
             -e APP_FQDN=localhost \
-            -e DB_HOST=localhost \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_PORT=5432 \
             -e DB_NAME=test_db \
             -e DB_USER=test_user \
             -e DB_PASSWORD=test_password \
-            -e REDIS_URL=redis://localhost:6379/0 \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
+            -e AWS_STORAGE_BUCKET_NAME=test-bucket \
+            -e AWS_S3_REGION_NAME=eu-central-1 \
+            --entrypoint python \
+            app-prod:ci-test \
+            manage.py migrate
+
+      - name: Start container for testing
+        run: |
+          docker run -d --name app-smoke \
+            --network host \
+            -e DJANGO_SETTINGS_MODULE=config.settings_production \
+            -e DJANGO_SECRET_KEY=smoke-test-secret \
+            -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e APP_FQDN=localhost \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_PORT=5432 \
+            -e DB_NAME=test_db \
+            -e DB_USER=test_user \
+            -e DB_PASSWORD=test_password \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
             -e AWS_STORAGE_BUCKET_NAME=test-bucket \
             -e AWS_S3_REGION_NAME=eu-central-1 \
             --entrypoint gunicorn \
@@ -227,4 +272,18 @@ jobs:
             docker logs app-smoke
             exit 1
           fi
+      
+      - name: Run Nuclei scan
+        uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.1.1
+        with:
+          target: "http://127.0.0.1:8000"
+          flags: "-dast -tags dast -no-interactsh -duc"
+          output: "nuclei.sarif"
+          sarif-export: "nuclei.sarif"
 
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          sarif_file: nuclei.sarif
+          category: nuclei-dast
