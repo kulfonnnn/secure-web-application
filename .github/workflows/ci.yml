@@ -278,7 +278,11 @@ jobs:
       - name: Run Nuclei scan
         uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.1.1
         with:
-          args: -u http://127.0.0.1:8000 -dast -tags dast -ni -sarif-export nuclei.sarif
+          config: |
+              target:
+                - http://127.0.0.1:8000
+              sarif-export: nuclei.sarif
+          args: -dast -tags dast -ni
 
       - name: Upload SARIF
         if: always()
