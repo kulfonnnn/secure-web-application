@@ -289,7 +289,7 @@ jobs:
             -w zap-report.md \
             -I
 
-          echo "### 🛡️ Raport DAST - OWASP ZAP Baseline Scan" >> $GITHUB_STEP_SUMMARY
+          echo "### ZAP Baseline Scan Report" >> $GITHUB_STEP_SUMMARY
           cat zap-report/zap-report.md >> $GITHUB_STEP_SUMMARY
 
       - name: Upload DAST Report as Artifact
