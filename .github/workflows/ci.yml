@@ -235,6 +235,7 @@ jobs:
             -e DB_NAME=test_db \
             -e DB_USER=test_user \
             -e DB_PASSWORD=test_password \
+            -e DB_SSLMODE=disable \
             -e REDIS_URL=redis://127.0.0.1:6379/0 \
             -e AWS_STORAGE_BUCKET_NAME=test-bucket \
             -e AWS_S3_REGION_NAME=eu-central-1 \
@@ -255,6 +256,7 @@ jobs:
             -e DB_NAME=test_db \
             -e DB_USER=test_user \
             -e DB_PASSWORD=test_password \
+            -e DB_SSLMODE=disable \
             -e REDIS_URL=redis://127.0.0.1:6379/0 \
             -e AWS_STORAGE_BUCKET_NAME=test-bucket \
             -e AWS_S3_REGION_NAME=eu-central-1 \
