@@ -19,7 +19,7 @@ variable "domain_name" {
 }
 
 variable "app_version" {
-  description = "Wersja obrazu aplikacji (nazwa archiwum w S3)"
+  description = "Początkowa wersja obrazu, używana tylko przy tworzeniu release.txt (później wersję ustawia CD)"
   type        = string
   default     = "v1"
 }

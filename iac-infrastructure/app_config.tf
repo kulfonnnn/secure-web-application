@@ -22,4 +22,9 @@ resource "aws_s3_object" "release" {
   key          = "config/release.txt"
   content_type = "text/plain"
   content      = var.app_version
+
+  # Terraform tworzy plik tylko raz; kolejne wersje zapisuje CD (cd.yml)
+  lifecycle {
+    ignore_changes = all
+  }
 }
