@@ -1,4 +1,4 @@
-# Wlacza srodowisko: RDS, potem Terraform (ElastiCache, ALB, WAF, endpoint), na koncu EC2.
+# Wlacza srodowisko: RDS, cache i endpoint, potem EC2, na koncu reszta (ALB, WAF, CloudFront).
 $ErrorActionPreference = "Continue"
 $infra = Join-Path $PSScriptRoot "..\iac-infrastructure"
 
@@ -6,20 +6,38 @@ $infra = Join-Path $PSScriptRoot "..\iac-infrastructure"
 aws rds start-db-instance --db-instance-identifier bsiaw-db | Out-Null
 Write-Host "RDS: uruchamianie"
 
-# 2. Terraform bezposrednio w terminalu (ewentualne bledy nie przerywaja skryptu)
+# 2. Najpierw to, czego aplikacja potrzebuje przy starcie: cache, app.env, endpoint Secrets Managera
 Push-Location $infra
-terraform apply -auto-approve
+terraform apply -auto-approve "-target=aws_s3_object.app_config" "-target=module.secrets"
+$code = $LASTEXITCODE
 Pop-Location
+if ($code -ne 0) {
+    Write-Host "BLAD: Terraform (etap 1) nie powiodl sie. EC2 nie zostaly uruchomione."
+    Read-Host "Nacisnij Enter, aby zamknac"
+    exit 1
+}
 
-# 3. Uruchomienie zatrzymanych instancji EC2 (po Terraformie, bo cache ma nowy adres)
+# 3. Uruchomienie zatrzymanych instancji EC2 (ALB przyjmuje tylko dzialajace instancje)
 $ids = aws ec2 describe-instances --filters "Name=tag:Project,Values=bsiaw" "Name=instance-state-name,Values=stopped" --query "Reservations[].Instances[].InstanceId" --output text
 
 if ($ids -and $ids -ne "None") {
     aws ec2 start-instances --instance-ids $ids.Split() | Out-Null
     Write-Host "EC2: uruchamianie $ids"
+    aws ec2 wait instance-running --instance-ids $ids.Split()
 }
 
-# 4. Oczekiwanie na dwa zdrowe cele w Target Group (maksymalnie ok. 10 minut)
+# 4. Reszta infrastruktury: ALB, WAF, CloudFront, podpiecie EC2 do ALB
+Push-Location $infra
+terraform apply -auto-approve
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -ne 0) {
+    Write-Host "BLAD: Terraform (etap 2) nie powiodl sie. Uruchom skrypt ponownie."
+    Read-Host "Nacisnij Enter, aby zamknac"
+    exit 1
+}
+
+# 5. Oczekiwanie na dwa zdrowe cele w Target Group (maksymalnie ok. 10 minut)
 Write-Host "Oczekiwania na dwa zdrowe cele w Target Group (maksymalnie ok. 10 minut)"
 $tg = aws elbv2 describe-target-groups --names bsiaw-app --query "TargetGroups[0].TargetGroupArn" --output text
 
