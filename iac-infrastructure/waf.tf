@@ -5,6 +5,11 @@ resource "aws_wafv2_web_acl" "this" {
   description = "Ochrona aplikacji za CloudFront"
   scope       = "CLOUDFRONT"
 
+  # Najpierw odłączenie od CloudFront, potem usunięcie (inaczej AWS odmawia)
+  lifecycle {
+    create_before_destroy = true
+  }
+
   default_action {
     allow {}
   }

@@ -34,7 +34,7 @@ variable "enable_nat" {
 variable "waf_block" {
   description = "false = reguły WAF w trybie Count, true = Block"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "rate_limited_paths" {
