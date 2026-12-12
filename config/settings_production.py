@@ -22,10 +22,13 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SILENCED_SYSTEM_CHECKS = [*SILENCED_SYSTEM_CHECKS, "security.W008", "security.W021"]  # noqa: F405
 
 # Baza: połączenie szyfrowane z weryfikacją certyfikatu RDS
-DATABASES["default"]["OPTIONS"] = {  # noqa: F405
-    "sslmode": "verify-full",
-    "sslrootcert": "/certs/rds-global-bundle.pem",
-}
+if os.getenv("DB_SSLMODE") == "disable":
+    DATABASES["default"]["OPTIONS"] = {}
+else:
+    DATABASES["default"]["OPTIONS"] = {
+        "sslmode": "verify-full",
+        "sslrootcert": "/certs/rds-global-bundle.pem",
+    }
 
 
 # Pliki statyczne: WhiteNoise. Załączniki: S3.

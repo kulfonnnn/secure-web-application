@@ -1,0 +1,300 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+
+jobs:
+  semgrep:
+    name: Semgrep CE Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+      - name: Run Semgrep informational scan (SARIF output)
+        run: |
+          semgrep scan \
+          --config p/django \
+          --config p/python \
+          --config p/owasp-top-ten \
+          --sarif --output=semgrep.sarif
+
+      - name: Run Semgrep scan in blocking mode
+        run: |
+          semgrep scan \
+          --config p/django \
+          --config p/python \
+          --config p/owasp-top-ten \
+          --severity ERROR \
+          --error
+
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  trivy:
+    name: Trivy Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+      - name: Run Trivy fs informational scanners (SARIF output)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scanners: 'vuln,secret,misconfig'
+          ignore-unfixed: true
+          format: 'sarif'
+          output: 'trivy-fs.sarif'
+
+      - name: Upload Trivy fs SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+      - name: Run Trivy fs blocking scanners
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scanners: 'vuln,secret,misconfig'
+          ignore-unfixed: true
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL'
+          skip-setup-trivy: true
+
+  test:
+    name: Django Tests & Checks
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_user -d test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: ci-test-secret-key
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: test_db
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Django system checks
+        run: python manage.py check
+
+      - name: Check for missing migrations
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: python manage.py test
+
+  build-check:
+    name: Verify Production Docker Build
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      contents: read
+      security-events: write
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_user -d test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build production image (dry-run)
+        run: docker build -f Dockerfile.prod -t app-prod:ci-test .
+
+      - name: Run Trivy image informational scan (SARIF output)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: app-prod:ci-test
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image.sarif
+
+      - name: Run Trivy image blocking scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'app-prod:ci-test'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+          format: 'table'
+          skip-setup-trivy: true
+
+      - name: Upload Trivy image SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Run Database Migrations in Container
+        run: |
+          docker run --rm --network host \
+            -e DJANGO_SETTINGS_MODULE=config.settings_production \
+            -e DJANGO_SECRET_KEY=smoke-test-secret \
+            -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e APP_FQDN=localhost \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_PORT=5432 \
+            -e DB_NAME=test_db \
+            -e DB_USER=test_user \
+            -e DB_PASSWORD=test_password \
+            -e DB_SSLMODE=disable \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
+            -e AWS_STORAGE_BUCKET_NAME=test-bucket \
+            -e AWS_S3_REGION_NAME=eu-central-1 \
+            --entrypoint python \
+            app-prod:ci-test \
+            manage.py migrate
+
+      - name: Start container for testing
+        run: |
+          docker run -d --name app-smoke \
+            --network host \
+            -e DJANGO_SETTINGS_MODULE=config.settings_production \
+            -e DJANGO_SECRET_KEY=smoke-test-secret \
+            -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e APP_FQDN=localhost \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_PORT=5432 \
+            -e DB_NAME=test_db \
+            -e DB_USER=test_user \
+            -e DB_PASSWORD=test_password \
+            -e DB_SSLMODE=disable \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
+            -e AWS_STORAGE_BUCKET_NAME=test-bucket \
+            -e AWS_S3_REGION_NAME=eu-central-1 \
+            --entrypoint gunicorn \
+            app-prod:ci-test \
+            config.wsgi_production:application --bind 0.0.0.0:8000 --workers 2
+
+      - name: Health endpoint verification
+        run: |
+          sleep 3
+          RESPONSE=$(curl -s http://127.0.0.1:8000/health/)
+          echo "Health response: $RESPONSE"
+          if [ "$RESPONSE" != "ok" ]; then
+            echo "Smoke test failed! Response was not 'ok'"
+            docker logs app-smoke
+            exit 1
+          fi
+      
+      - name: Run DAST ZAP Baseline Scan
+        run: |
+          mkdir -p zap-report
+          chmod 777 zap-report
+          docker run --rm --network host \
+            -v "${PWD}/zap-report:/zap/wrk/:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+            -t http://127.0.0.1:8000/ \
+            -r zap-report.html \
+            -J zap-report.json \
+            -w zap-report.md \
+            -I
+
+          echo "### ZAP Baseline Scan Report" >> $GITHUB_STEP_SUMMARY
+          cat zap-report/zap-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload DAST Report as Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dast-zap-report
+          path: zap-report/

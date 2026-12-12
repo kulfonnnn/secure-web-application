@@ -12,6 +12,11 @@ unzip -q /tmp/awscliv2.zip -d /tmp
 /tmp/aws/install
 rm -rf /tmp/aws /tmp/awscliv2.zip
 
+# Install Cosign v2.4.3
+curl -O -L "https://github.com/sigstore/cosign/releases/download/v2.4.3/cosign-linux-amd64"
+mv cosign-linux-amd64 /usr/local/bin/cosign
+chmod +x /usr/local/bin/cosign
+
 systemctl enable --now docker
 
 install -d -m 0755 /etc/bsiaw
@@ -30,7 +35,14 @@ set -euo pipefail
 set -a; source /etc/bsiaw/instance.env; set +a
 export AWS_DEFAULT_REGION="$AWS_REGION"
 VERSION=$(aws s3 cp "s3://$DEPLOY_BUCKET/config/release.txt" - | tr -d '[:space:]')
+aws s3 cp "s3://$DEPLOY_BUCKET/config/cosign.pub" /etc/bsiaw/cosign.pub
 aws s3 cp "s3://$DEPLOY_BUCKET/images/bsiaw-web-$VERSION.tar" /tmp/bsiaw-web.tar
+aws s3 cp "s3://$DEPLOY_BUCKET/images/bsiaw-web-$VERSION.tar.sigstore.json" /tmp/bsiaw-web.tar.sigstore.json
+cosign verify-blob \
+  --key /etc/bsiaw/cosign.pub \
+  --insecure-ignore-tlog=true \
+  --bundle /tmp/bsiaw-web.tar.sigstore.json \
+  /tmp/bsiaw-web.tar
 docker load -i /tmp/bsiaw-web.tar
 rm -f /tmp/bsiaw-web.tar
 docker rm -f web >/dev/null 2>&1 || true
