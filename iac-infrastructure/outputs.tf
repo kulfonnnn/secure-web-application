@@ -52,3 +52,8 @@ output "alb_dns_name" {
 output "app_url" {
   value = "https://${local.app_fqdn}"
 }
+
+output "github_cd_role_arn" {
+  description = "Wartość sekretu AWS_ROLE_ARN w GitHub Actions"
+  value       = aws_iam_role.github_cd.arn
+}

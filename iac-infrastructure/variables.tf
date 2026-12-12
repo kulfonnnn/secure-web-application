@@ -77,3 +77,9 @@ variable "enable_secrets_endpoint" {
   type        = bool
   default     = true
 }
+
+variable "github_oidc_subject" {
+  description = "Repozytorium i branch, które mogą użyć roli CD (liczby po @ to stałe ID konta i repozytorium, nie usuwać)"
+  type        = string
+  default     = "repo:kulfonnnn@202182669/secure-web-application@1433131946:ref:refs/heads/main"
+}
