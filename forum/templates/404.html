@@ -1,0 +1,16 @@
+{% extends "accounts/base.html" %}
+{% block title %}Page not found{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card shadow">
+            <div class="card-body p-4 text-center">
+                <h3 class="mb-3">404 - Page not found</h3>
+                <p class="text-muted">This page doesn't exist or has been removed.</p>
+                <a href="{% url 'forum:forum_list' %}">Back to forum</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

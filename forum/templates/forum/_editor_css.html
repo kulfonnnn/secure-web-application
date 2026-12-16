@@ -1,4 +1,3 @@
-{# Quill editor styles; integrity hash makes the browser reject a modified CDN file #}
-<link href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" rel="stylesheet"
-      integrity="sha384-ecIckRi4QlKYya/FQUbBUjS4qp65jF/J87Guw5uzTbO1C1Jfa/6kYmd6dXUF6D7i"
-      crossorigin="anonymous">
+{% load static %}
+{# Quill editor styles, served from our own domain (CSP allows no external sources) #}
+<link href="{% static 'vendor/quill-2.0.3/quill.snow.css' %}" rel="stylesheet">
