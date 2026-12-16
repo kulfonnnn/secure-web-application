@@ -16,6 +16,8 @@ from .models import Forum, Post, Topic, delete_file_on_commit
 POST_RATE = '5/m'
 RATE_GROUP = 'forum-posting'
 RATE_LIMIT_MESSAGE = 'You are posting too fast. Please wait a moment and try again.'
+# Separate limit for attachment downloads (protects S3 transfer and app workers)
+DOWNLOAD_RATE = '30/m'
 
 
 @login_required
@@ -153,7 +155,12 @@ def post_delete_view(request, post_id):
 
 
 @login_required
+@ratelimit(group='attachment-download', key='user', rate=DOWNLOAD_RATE, block=False)
 def attachment_download_view(request, post_id):
+    if request.limited:
+        response = render(request, '429.html', status=429)
+        response['Retry-After'] = '60'
+        return response
     post = get_object_or_404(Post, pk=post_id)
     if not post.attachment:
         raise Http404

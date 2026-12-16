@@ -9,6 +9,10 @@ from .settings import *  # noqa: F401,F403
 
 DEBUG = False
 CSRF_TRUSTED_ORIGINS = ["https://" + os.environ["APP_FQDN"]]
+# CORS: odpowiedzi może odczytać tylko frontend z naszej domeny
+CORS_ALLOWED_ORIGINS = ["https://" + os.environ["APP_FQDN"]]
+# WhiteNoise domyślnie wysyła dla plików statycznych "Access-Control-Allow-Origin: *"
+WHITENOISE_ALLOW_ALL_ORIGINS = False
 
 # TLS kończy się na CloudFront i ALB, a Django dostaje ruch przez HTTP
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
