@@ -1,11 +1,12 @@
 import os
 import shutil
 import tempfile
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from .forms import PostForm, TopicForm
@@ -230,6 +231,102 @@ class SecurityHeaderTests(ForumTestCase):
         response = self.client.get(reverse("forum:forum_list"))
         self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
 
+    def test_csp_allows_no_external_sources(self):
+        response = self.client.get(reverse("forum:forum_list"))
+        csp = response.headers["Content-Security-Policy"]
+        self.assertNotIn("http", csp)
+        self.assertNotIn("unsafe", csp)
+
+    def test_pages_load_nothing_from_other_domains(self):
+        topic = self.create_topic()
+        for url in [
+            reverse("forum:topic_list", args=[self.forum.pk]),
+            reverse("forum:topic_detail", args=[topic.pk]),
+        ]:
+            html = self.client.get(url).content.decode()
+            self.assertNotRegex(html, r'(src|href)="(https?:)?//')
+
+    def test_other_security_headers(self):
+        response = self.client.get(reverse("accounts:login"), follow=True)
+        expected = {
+            "X-Frame-Options": "DENY",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "same-origin",
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        }
+        for name, value in expected.items():
+            self.assertEqual(response.headers[name], value, name)
+        self.assertIn("camera=()", response.headers["Permissions-Policy"])
+
+    @override_settings(SECURE_HSTS_SECONDS=31536000, SECURE_HSTS_INCLUDE_SUBDOMAINS=True)
+    def test_hsts_sent_over_https(self):
+        response = self.client.get(reverse("forum:forum_list"), secure=True)
+        self.assertEqual(
+            response.headers["Strict-Transport-Security"], "max-age=31536000; includeSubDomains"
+        )
+
+
+@override_settings(CORS_ALLOWED_ORIGINS=["https://app.example.com"])
+class CorsTests(ForumTestCase):
+    def get_from(self, origin):
+        return self.client.get(reverse("forum:forum_list"), headers={"origin": origin})
+
+    def test_own_domain_allowed(self):
+        response = self.get_from("https://app.example.com")
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "https://app.example.com")
+
+    def test_other_domains_not_allowed(self):
+        # Also a lookalike domain, a subdomain and plain HTTP
+        for origin in [
+            "https://evil.example",
+            "https://app.example.com.evil.example",
+            "https://sub.app.example.com",
+            "http://app.example.com",
+            "null",
+        ]:
+            response = self.get_from(origin)
+            self.assertNotIn("Access-Control-Allow-Origin", response.headers, origin)
+
+    def test_preflight_from_other_domain_not_allowed(self):
+        response = self.client.options(
+            reverse("forum:forum_list"),
+            headers={"origin": "https://evil.example", "access-control-request-method": "POST"},
+        )
+        self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+
+class ErrorPageTests(ForumTestCase):
+    def assertNoDetails(self, response):
+        for text in ["Traceback", "DEBUG", "Django", "Exception", "secret-detail"]:
+            self.assertNotContains(response, text, status_code=response.status_code)
+
+    def test_404_page(self):
+        response = self.client.get("/no-such-page/")
+        self.assertContains(response, "404 - Page not found", status_code=404)
+        self.assertNoDetails(response)
+
+    def test_400_page(self):
+        response = self.client.get("/", headers={"host": "evil.example"})
+        self.assertContains(response, "400 - Bad request", status_code=400)
+        self.assertNoDetails(response)
+
+    def test_csrf_failure_page(self):
+        client = Client(enforce_csrf_checks=True)
+        response = client.post(reverse("accounts:login"), {"username": "a", "password": "b"})
+        self.assertContains(response, "403 - Request rejected", status_code=403)
+        self.assertNoDetails(response)
+
+    def test_500_page_hides_exception(self):
+        self.client.raise_request_exception = False
+        with (
+            mock.patch("forum.views.list", side_effect=RuntimeError("secret-detail"), create=True),
+            self.assertLogs("django.request", "ERROR"),
+        ):
+            response = self.client.get(reverse("forum:forum_list"))
+        self.assertContains(response, "500 - Server error", status_code=500)
+        self.assertNoDetails(response)
+
 
 class AdminModerationTests(ForumTestCase):
     def setUp(self):
@@ -313,6 +410,23 @@ class AttachmentTests(ForumTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
         # Reading streaming_content also closes the file (test client handles it)
+        self.assertEqual(b"".join(response.streaming_content), PNG_BYTES)
+
+    def test_download_limit(self):
+        post = self.post_with_file(self.create_topic())
+        url = reverse("forum:attachment_download", args=[post.pk])
+        for _ in range(30):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            # Reading the file closes it; response.close() would also close the DB connection
+            self.assertEqual(b"".join(response.streaming_content), PNG_BYTES)
+        response = self.client.get(url)
+        self.assertContains(response, "429 - Too many requests", status_code=429)
+        self.assertEqual(response.headers["Retry-After"], "60")
+        # The limit is counted per user: bob can still download
+        self.client.force_login(self.bob)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(b"".join(response.streaming_content), PNG_BYTES)
 
     def test_file_removed_with_post(self):

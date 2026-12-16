@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'accounts',
     'forum',
     'django_ratelimit',
+    'corsheaders',
 ]
 
 AUTH_USER_MODEL = "accounts.CustomUser"
@@ -63,6 +64,8 @@ PASSWORD_HASHERS = [
 ]
 
 MIDDLEWARE = [
+    'config.middleware.SecurityHeadersMiddleware',
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -73,17 +76,24 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-# Second layer against XSS: browser runs only scripts from allowed sources
+# Second layer against XSS: browser loads content only from our own domain.
+# Bootstrap and Quill are kept in static/vendor, because allowing a public CDN
+# would also allow any other script published there.
 SECURE_CSP = {
     "default-src": [CSP.SELF],
-    "script-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
-    "style-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
-    "img-src": [CSP.SELF, "data:"],
+    "script-src": [CSP.SELF],
+    "style-src": [CSP.SELF],
+    "img-src": [CSP.SELF, "data:"],  # data: is needed by Bootstrap icons
+    "font-src": [CSP.SELF],
+    "frame-src": [CSP.NONE],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.NONE],
     "frame-ancestors": [CSP.NONE],
     "form-action": [CSP.SELF],
 }
+
+# CORS: no other site may read our responses (production adds only its own domain)
+CORS_ALLOWED_ORIGINS = []
 
 ROOT_URLCONF = 'config.urls'
 
