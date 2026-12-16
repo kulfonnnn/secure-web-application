@@ -1,0 +1,2 @@
+# Skrypty Bash musza miec konce linii LF (uruchamiane na EC2)
+*.sh text eol=lf
