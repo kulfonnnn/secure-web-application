@@ -418,7 +418,8 @@ class AttachmentTests(ForumTestCase):
         for _ in range(30):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
-            response.close()
+            # Reading the file closes it; response.close() would also close the DB connection
+            self.assertEqual(b"".join(response.streaming_content), PNG_BYTES)
         response = self.client.get(url)
         self.assertContains(response, "429 - Too many requests", status_code=429)
         self.assertEqual(response.headers["Retry-After"], "60")
@@ -426,7 +427,7 @@ class AttachmentTests(ForumTestCase):
         self.client.force_login(self.bob)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        response.close()
+        self.assertEqual(b"".join(response.streaming_content), PNG_BYTES)
 
     def test_file_removed_with_post(self):
         post = self.post_with_file(self.create_topic())
